@@ -1,26 +1,28 @@
-# HotPursuit-Online: online próprio do Need for Speed Hot Pursuit Remastered no PC, PS4 e PS5
+# HotPursuit-Online: online próprio do Need for Speed Hot Pursuit Remastered no PC, PS4, PS5 e Switch
 
 Servidor e plugins para jogar o online do *Need for Speed Hot Pursuit Remastered* entre amigos, sem depender dos servidores da EA,
-com o **crossplay entre PC, PS4 e PS5** do jogo original. No PS5 roda a versão de PS4, sem PSN.
+com **crossplay entre PC, PS4, PS5 e Nintendo Switch**. No PS5 roda a versão de PS4, sem PSN.
 
 > Projeto pessoal, para cópias próprias do jogo e consoles com jailbreak. Não inclui nenhum arquivo do jogo.
 
 ## Situação (30/12/2026)
 
-| | PC (Steam) | PS4 (GoldHEN) | PS5 (nexHEN, sem PSN) |
-|---|---|---|---|
-| Entra no online | ✅ | ✅ | ✅ |
-| Cria sala e o outro entra | ✅ | ✅ | ✅ |
-| Entra na sala do outro | ✅ | ✅ | ✅ |
-| Corrida inteira, os três juntos | ✅ | ✅ | ✅ |
-| Dono sai da sala e outro assume | ✅ | ✅ | ✅ |
+| | PC (Steam) | PS4 (GoldHEN) | PS5 (nexHEN, sem PSN) | Switch (Atmosphère) |
+|---|---|---|---|---|
+| Entra no online | ✅ | ✅ | ✅ | ✅ |
+| Cria sala e o outro entra | ✅ | ✅ | ✅ | ✅ |
+| Entra na sala do outro | ✅ | ✅ | ✅ | não testado |
+| Corrida inteira | ✅ | ✅ | ✅ | ✅ com o PS4 |
+| Dono sai da sala e outro assume | ✅ | ✅ | ✅ | não testado |
 
-**Falta testar:** mais de 3 jogadores e pela internet com VPN (ZeroTier).
+PC, PS4 e PS5 já correram os três juntos. O Switch só foi testado com o PS4.
+
+**Falta testar:** o Switch com PC e PS5, mais de 3 jogadores e pela internet com VPN (ZeroTier).
 **Ainda não tem:** ícone de perfil dos outros jogadores, lista de amigos, comparação de tempos do Autolog e fotos. O nível de policial e de corredor vem do save de cada um.
 
-**Versões:** PC Steam (build 10351285) e CUSA23264 com a atualização **1.03**. Em outra versão os plugins não mudam nada.
+**Versões:** PC Steam (build 10351285) e CUSA23264 com a atualização **1.03** e Switch **1.0.3**. Em outra versão os plugins e o patch não mudam nada.
 
-Os plugins prontos estão na [release](https://github.com/TotodileZzZ/HotPursuit-Online/releases), em dois zips: um do PC e um dos consoles.
+Os plugins prontos estão na [release](https://github.com/TotodileZzZ/HotPursuit-Online/releases), em três zips: PC, PS4/PS5 e Switch.
 
 ## 1. Servidor (Windows ou Linux)
 Python 3.10 ou mais novo, sem instalar pacotes, e o `openssl` (no Windows, o que vem com o Git serve).
@@ -31,8 +33,8 @@ Na primeira vez ele cria o próprio certificado e o banco de contas em `servidor
 
 | Porta | Para quê |
 |---|---|
-| TCP 42230 | encontrar o servidor (PC) |
-| TCP 42231 | encontrar o servidor e login (consoles) |
+| TCP 42230 | encontrar o servidor (PC e Switch) |
+| TCP 42231 | encontrar o servidor e login (PS4, PS5 e Switch) |
 | TCP 10142 | login, menus, salas e procura |
 | TCP 10010 | teste de conexão: recusa na hora, senão o console espera 30 s para criar sala |
 | UDP 21002 a 21101 | repasse entre jogadores (ver abaixo) |
@@ -43,7 +45,7 @@ O servidor só junta os jogadores: a corrida vai **direto** de um para o outro, 
 no teste local, mas nos testes com os jogos de verdade ele não foi usado.
 
 ## 2. PS4 e PS5
-1. Ponha o `NFSHP-Online.prx` (do zip dos consoles) em `/data/GoldHEN/plugins/`.
+1. Ponha o `NFSHP-Online.prx` (do zip do PS4/PS5) em `/data/GoldHEN/plugins/`.
 2. Crie a pasta `/data/GoldHEN/NFSHP/` com o `server.txt` (de `config/consoles`), só com o IP do servidor.
 3. Ligue o plugin para o jogo `CUSA23264`:
    - **PS4:** em `/data/GoldHEN/plugins.ini`, seção `[CUSA23264]`, a linha `/data/GoldHEN/plugins/NFSHP-Online.prx`.
@@ -64,17 +66,39 @@ Não precisa mexer no `hosts`. Para voltar ao servidor da EA, deixe `servidor=` 
 `scripts`. O plugin não altera nenhum arquivo do jogo nem a proteção dele. A linha `chave=`, criada sozinha, é o que identifica a sua
 conta no servidor: guarde e não passe para ninguém.
 
+## 4. Nintendo Switch
+Precisa do Atmosphère e do jogo na versão **1.0.3** (build id `799D1061182C1302…`).
+1. Copie a pasta `atmosphere` do zip do Switch para a raiz do cartão SD. Ela só tem um arquivo de 49 bytes:
+   `atmosphere/exefs_patches/hotpursuit_online/799D1061182C1302E08E706B84CE76E55B4EC396.ips`.
+2. No arquivo `hosts` do Atmosphère (`/atmosphere/hosts/`), mande os endereços da EA para o seu servidor. **Quem já usa uma rede
+   OpenPak na mesma máquina normalmente já tem isso.**
+   ```
+   IP_DO_SERVIDOR *.ea.com
+   ```
+3. Abra o jogo de novo e entre no online.
+
+O patch vale só na memória: o jogo instalado não muda. Para desfazer, apague a pasta `hotpursuit_online`.
+
+**Conta:** o jogo pede ao sistema uma conta online do Switch antes de falar com o servidor. Aqui ela vem de uma rede
+[OpenPak](https://github.com/OpenPak) própria; sem ela não foi testado. Não use conta da Nintendo de verdade em console desbloqueado:
+há risco de banimento. A opção de crossplay não precisou ser mexida.
+
 ## Como funciona
-- **Login:** o código de acesso da EA ou da PSN é trocado por um nome e uma chave próprios antes de sair do PC ou do console.
+- **Login:** o código de acesso da EA ou da PSN é trocado por um nome e uma chave próprios antes de sair do PC, do PS4 ou do PS5.
+  O Switch não tem plugin: ele manda o token da conta por HTTP, o servidor tira dele uma chave e não guarda o token. Use em rede de casa ou VPN.
 - **Servidor:** fala Blaze 15 (`servidor/tdf.py` lê e monta as mensagens; `servidor/modelos.json` tem as respostas padrão).
 - **PC com console:** os jogos cifram a conversa direta com uma chave feita do código da sala e do código do jogador. Todos da mesma
   sala recebem o mesmo código de jogador; sem isso, cada lado monta uma chave diferente e ninguém se vê.
 - **Dono que sai:** o servidor passa o cargo de anfitrião e o de administrador, e só encerra a troca depois que o novo dono confirma.
 
+- **Switch:** o jogo só libera salas se a resposta do login disser que a conta tem a assinatura online (`nxOnlineMember`). O servidor
+  responde que sim, e isso só vale nele.
+
 ## Compilar
 - **Consoles:** `HP_DEPS=pasta bash plugin_consoles/tools/build.sh hp` (OpenOrbis, SDK de plugins do GoldHEN e LLVM). Sai em
   `plugin_consoles/out/hp.prx`; no console ele se chama `NFSHP-Online.prx`.
 - **PC:** `bash plugin_pc/build.sh` (LLVM e as bibliotecas do Visual Studio). Sai em `out/HP-Online.asi`.
+- **Switch:** `python plugin_switch/faz_patch.py [main] [pasta]`. Com o `main` (ExeFS) do seu jogo, confere os bytes antes de gerar.
 - **Teste do servidor:** `bash tools/testa_local.sh`, com jogadores de mentira.
 
 ## Se der problema
@@ -83,10 +107,13 @@ conta no servidor: guarde e não passe para ninguém.
 | "Não pode se conectar" ao criar sala no console logo depois de entrar | porta 10010 bloqueada no firewall |
 | Um não vê o outro na sala | firewall bloqueando UDP 3659 |
 | O aviso do plugin não aparece no console | plugin desligado, ou jogo sem a atualização 1.03 |
+| O Switch não entra no online | `hosts` sem a linha da EA, patch na pasta errada ou jogo fora da 1.0.3 |
 | PC entra no servidor da EA | `servidor=` vazio, ou veja `scripts/HP-Online.log` |
 
 Com `gravar=1`, o PC guarda a conversa do jogo em `scripts/gravacoes`. **Não publique essas gravações:** elas têm dados da sua conta.
 
 ## Créditos
 - OpenOrbis, GoldHEN Plugins SDK e Ultimate ASI Loader.
+- [OpenPak](https://github.com/OpenPak): a rede que dá a conta online ao Switch. O servidor de *Plants vs. Zombies* deles (AGPL-3.0) serviu
+  de referência para entender o login da EA no Switch e o jeito de aplicar o patch. Nenhum código dele está aqui.
 - Servidor e plugins: TotodileZ.

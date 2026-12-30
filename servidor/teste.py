@@ -3,15 +3,15 @@
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 import tunel
-import asyncio, re, socket, ssl, struct, sys
+import asyncio, base64, json, re, socket, ssl, struct, sys
 import tdf
 IP = sys.argv[1] if len(sys.argv) > 1 else "127.0.0.1"; PB = int(sys.argv[2]) if len(sys.argv) > 2 else 10142; PR = int(sys.argv[3]) if len(sys.argv) > 3 else 42230
 T = ssl.create_default_context(); T.check_hostname = False; T.verify_mode = ssl.CERT_NONE
 class J:
-    async def liga(s, nome, plat=4):
+    async def liga(s, nome, plat=4, auth=None):
         s.nome = nome; s.n = 0; s.av = []; s.esp = {}; s.r, s.w = await asyncio.open_connection(IP, PB, ssl=T); s.t = asyncio.ensure_future(s.le())
         s.pre = await s.pede(9, 7, {"CDAT:t": {"SVCN:s": "nfs-hp_remaster-pc"}, "CINF:t": {"CPFT:i": plat}})
-        await s.pede(9, 1, {"CFID:s": "Url"}); await s.pede(1, 10, {"AIDS:t": {"PLAT:i": plat}, "AUTH:s": "HP1aaaaaaaa" + nome.ljust(29)}); s.pid = s.av[0][2]["PID"]
+        await s.pede(9, 1, {"CFID:s": "Url"}); await s.pede(1, 10, {"AIDS:t": {"PLAT:i": plat}, "AUTH:s": auth or "HP1aaaaaaaa" + nome.ljust(29)}); s.pid = s.av[0][2]["PID"]
         await s.pede(9, 8, {}); await s.pede(30722, 20, {"INFO:t": {"ADDR:u": None}}); return s
     async def le(s):
         while True:
@@ -29,6 +29,15 @@ class J:
 def ok(t, c): print(("ok   " if c else "FALHA"), t); assert c, t
 TM = {"PLAYER_CAPACITY:i": 8}
 def attr(**k): return {a: [6, v] if isinstance(v, str) else [20, v] for a, v in k.items()}
+async def web(linha, cab="", corpo=b""):
+    r, w = await asyncio.open_connection(IP, PR + 1); w.write(("%s HTTP/1.1\r\nHost: hps.ea.com:42231\r\n%sContent-Length: %d\r\n\r\n" % (linha, cab, len(corpo))).encode() + corpo)
+    h = (await r.readuntil(b"\r\n\r\n")).decode(); n = int(re.search(r"Content-Length: (\d+)", h)[1]); c = await r.readexactly(n); w.close(); return h, c
+async def login_switch(sub, nick):
+    """o caminho do Switch, sem plugin: token da conta -> codigo -> token -> codigo do Blaze"""
+    e = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("="); jwt = "%s.%s.x" % (e({"alg": "RS256"}), e({"sub": sub})); A = "/connect/auth?client_id=%s&response_type=code&redirect_uri=http%%3A%%2F%%2F127.0.0.1%%2Flogin_successful.html"
+    h, _ = await web("GET " + A % "ALASKA_NFS_HP_NX_CLIENT", "nx_code: abc\r\nnsatoken: %s\r\nnsa_nickname: %s\r\n" % (jwt, nick)); c = re.search(r"code=(\S+)", h)[1]
+    _, x = await web("POST /connect/token", "Content-Type: application/x-www-form-urlencoded\r\n", b"grant_type=authorization_code&code=" + c.encode()); k = json.loads(x)["access_token"]
+    _, x = await web("GET /connect/tokeninfo", "access_token: %s\r\n" % k); i = json.loads(x); h, _ = await web("GET " + A % "ALASKA_NFS_HP_COM_BLZ_SERVER", "access_token: %s\r\n" % k); return re.search(r"code=(\S+)", h)[1], i
 async def main():
     r, w = await asyncio.open_connection(IP, PR, ssl=T); x = b"<serverinstancerequest><name>nfs-hp_remaster-pc</name></serverinstancerequest>"
     w.write(b"POST /redirector/getServerInstance HTTP/1.1\r\nContent-Length: %d\r\n\r\n" % len(x) + x); h = (await r.read()).decode(); ok("redirecionador devolve a porta do Blaze", "<port>%d</port>" % PB in h)
@@ -67,5 +76,11 @@ async def main():
     await b.pede(4, 16, {"SCNA:msv": attr(playlist="529914", cartier="1"), "SCNM:s": "simpleQuickMatch"}); await b.espera(4, 12); await c.pede(4, 16, {"SCNA:msv": attr(playlist="529914", cartier="1"), "SCNM:s": "simpleQuickMatch"})
     x, y = await b.espera(4, 20), await c.espera(4, 20); ok("dois procurando formam sala nova", x["GAME"]["GID"] == y["GAME"]["GID"] and x["REAS"][1]["MMSC"]["RSLT"] == 0 and y["REAS"][1]["MMSC"]["RSLT"] == 1)
     d = await J().liga("Duda"); await d.pede(4, 16, {"SCNA:msv": attr(playlist="1"), "SCNM:s": "simpleQuickMatch"}); i = await d.pede(4, 17, {}); ok("cancelar a procura", (await d.espera(4, 10))["RSLT"] == 4)
+    c1, i = await login_switch("aaaa1111", "Toto Switch"); c2, _ = await login_switch("bbbb2222", "Toto Switch"); c3, _ = await login_switch("aaaa1111", "Toto Switch")
+    ok("Switch: login pelo token da conta", c1.endswith("TotoSwitch") and c1 == c3 != c2 and i["pid_type"] == "NX" and i["nxOnlineMember"] is True)
+    x = await J().liga("N1", 21, c1); y = await J().liga("N2", 21, c2); ok("dois Switch com contas separadas", x.pid != y.pid and x.pre["PLAT"] == "nx")
+    g = await x.pede(4, 10, {"TMPA:msv": attr(PLAYER_CAPACITY=8, OPEN_TO_MATCHMAKE=1, cartier="7", playlist="777", visibility=4), "TMPN:s": "crossplay"}); z = await J().liga("Peu", 20)
+    for k in (y, z): await k.pede(4, 16, {"SCNA:msv": attr(playlist="777", cartier="7"), "SCNM:s": "simpleQuickMatch"}); s = await k.espera(4, 20)
+    ok("dois Switch e um PS4 na mesma sala", s["GAME"]["GID"] == g["GID"] and sorted(q["AIDS"]["PLAT"] for q in s["PROS"]) == [20, 21, 21])
     print("TUDO OK")
 asyncio.run(main())

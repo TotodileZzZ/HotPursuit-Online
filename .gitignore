@@ -11,6 +11,7 @@ out/
 *.oelf
 *.prx
 *.asi
+*.ips
 *.dll
 __pycache__/
 *.pyc

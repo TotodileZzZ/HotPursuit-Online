@@ -4,15 +4,15 @@ hp_server.py - servidor proprio do Need for Speed Hot Pursuit Remastered (Blaze 
   42230 redirecionador (HTTPS)   10142 Blaze (login, menus, salas, procura)
 Uso: python hp_server.py --ip <IP que os jogos alcancam>
 """
-import argparse, asyncio, copy, ipaddress, json, logging, os, re, shutil, sqlite3, ssl, struct, subprocess, time, uuid
+import argparse, asyncio, base64, copy, hashlib, ipaddress, json, logging, os, re, shutil, sqlite3, ssl, struct, subprocess, time, uuid
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 import tdf
 AQUI = Path(__file__).resolve().parent
 MOD = json.loads((AQUI / "modelos.json").read_text("utf8"))
 log = logging.getLogger("hp")
-PC, PS4 = 4, 20
-PLAT = {PC: ("pc", "cem_ea_id"), PS4: ("ps4", "ps3")}
+PC, PS4, NX = 4, 20, 21
+PLAT = {PC: ("pc", "cem_ea_id"), PS4: ("ps4", "ps3"), NX: ("nx", "cem_ea_id")}
 REDE = 30722                                            # componente das sessoes de usuario
 # estados da sala
 INICIANDO, ESPERA, CORRENDO, FIM = 1, 130, 131, 4
@@ -24,6 +24,15 @@ SAIU, QUEDA = 7, 1
 def modelo(n): return copy.deepcopy(MOD[n])
 def agora(): return int(time.time() * 1e6)
 def ip_num(t): return int(ipaddress.IPv4Address(t))
+def do_switch(p):
+    """o Switch manda nsatoken (JWT da conta) e nsa_nickname. Vira HP1 + chave + nome, como nos outros; o token nao e guardado"""
+    for v in p.values():
+        v = v[7:] if v.startswith("Bearer ") else v
+        if v.startswith("eyJ") and v.count(".") == 2:
+            try: sub = json.loads(base64.urlsafe_b64decode(v.split(".")[1] + "==")).get("sub")
+            except ValueError: continue
+            if sub: return "HP1" + hashlib.sha256(("hp" + str(sub)).encode()).hexdigest()[:8] + (re.sub(r"[^\w.\-]", "", p.get("nsa_nickname", ""), flags=re.A)[:20] or "Switch")
+    return ""
 
 class Banco:
     def __init__(s, arq):
@@ -96,6 +105,7 @@ class Cliente:
                 if op: continue
                 if s.srv.detalhe: log.info("  %s pediu %d/%d", s.nome, co, cm)
                 q = (co, cm, num); d = tdf.le(b[m:], topo=True)[0]
+                if s.srv.detalhe and s.plat == NX and (co, cm) != (1, 10): log.info("    %s", json.dumps(tdf.simples(d), default=str)[:900])
                 f = getattr(s, "c%d_%d" % (co, cm), None)
                 try:
                     if f: f(q, d)
@@ -337,12 +347,16 @@ class Servidor:
     def instancia(s):
         c = '<?xml version="1.0" encoding="UTF-8"?>\n<serverinstanceinfo>\n    <address member="0">\n        <valu>\n            <hostname>%s</hostname>\n            <ip>%d</ip>\n            <port>%d</port>\n        </valu>\n    </address>\n    <secure>1</secure>\n    <trialservicename></trialservicename>\n    <defaultdnsaddress>0</defaultdnsaddress>\n</serverinstanceinfo>\n' % (s.ip, ip_num(s.ip), s.porta)
         return ("HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nX-BLAZE-COMPONENT: redirector\r\nX-BLAZE-COMMAND: getServerInstance\r\nContent-Length: %d\r\nX-BLAZE-SEQNO: 0\r\n\r\n%s" % (len(c), c)).encode()
-    def conta_ea(s, caminho):
-        """o que o console pergunta a accounts.ea.com. O plugin ja tirou os codigos da PSN/EA e pos hp=HP1+chave+nome"""
-        u = urlsplit(caminho); q = dict(parse_qsl(u.query)); hp = q.get("hp", ""); hp = hp if re.fullmatch(r"HP1[0-9a-f]{8}[\w.\-]{1,29}", hp) else ""; pid = 1000000000 + int(hp[3:11] or "0", 16) % 900000000
+    def conta_ea(s, caminho, cab=None, corpo=b""):
+        """o que o console pergunta a accounts.ea.com. No PS4/PS5 o plugin ja tirou os codigos da PSN/EA e pos hp=HP1+chave+nome;
+        o Switch vem sem plugin: cabecalhos e campos do proprio jogo"""
+        u = urlsplit(caminho); q = dict(parse_qsl(u.query)); p = {**(cab or {}), **dict(parse_qsl(corpo.decode("latin1"))), **{k.lower(): v for k, v in q.items()}}; HP = r"HP1[0-9a-f]{8}[\w.\-]{1,29}"
+        hp = next((v for v in (q.get("hp", ""), p.get("code", ""), p.get("access_token", ""), p.get("refresh_token", ""), p.get("authorization", "").replace("Bearer ", "")) if re.fullmatch(HP, v)), "") or do_switch(p); pid = 1000000000 + int(hp[3:11] or "0", 16) % 900000000
+        nx = "hp" not in q
+        if nx and u.path.startswith("/connect/"): log.info("web: login do Switch com %s -> %s", ",".join(sorted(p)), "conta " + hp[11:] if hp else "SEM CONTA")
         if u.path == "/connect/auth": return ("HTTP/1.1 302 Found\r\nLocation: %s?code=%s\r\nContent-Length: 0\r\n\r\n" % (re.sub(r"[\r\n]", "", q.get("redirect_uri", "http://127.0.0.1/login_successful.html")), hp or "HP0")).encode()
         if u.path == "/connect/token": j = {"access_token": hp or "HP0", "token_type": "Bearer", "expires_in": 86399, "refresh_token": hp or "HP0", "refresh_token_expires_in": 86399, "id_token": None}
-        elif u.path == "/connect/tokeninfo": j = {"client_id": q.get("client_id", "ALASKA_NFS_HP_PS4_CLIENT"), "scope": "gs_ccs_client offline bytevault gos_group_enduser dp.client.default signin social_recommendation_user dp.progression.client.default dp.friends.platforms.psn", "expires_in": 86398, "pid_id": str(pid), "pid_type": "PS3", "user_id": str(pid), "persona_id": pid, "authenticators": None, "is_underage": False}
+        elif u.path == "/connect/tokeninfo": j = {"client_id": q.get("client_id", "ALASKA_NFS_HP_PS4_CLIENT"), "scope": "gs_ccs_client offline bytevault gos_group_enduser dp.client.default signin social_recommendation_user dp.progression.client.default dp.friends.platforms.psn", "expires_in": 86398, "pid_id": str(pid), "pid_type": "NX" if nx else "PS3", **({"nxOnlineMember": True} if nx else {}), "user_id": str(pid), "persona_id": pid, "authenticators": None, "is_underage": False}
         else: return b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
         c = json.dumps(j, indent=2); return ("HTTP/1.1 200 OK\r\nContent-Type: application/json;charset=UTF-8\r\nContent-Length: %d\r\n\r\n%s" % (len(c), c)).encode()
     async def redireciona(s, r, w):
@@ -352,7 +366,7 @@ class Servidor:
                 h = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 20); n = re.search(rb"(?i)content-length:\s*(\d+)", h); x = await r.readexactly(min(int(n[1]), 65536)) if n else b""
                 m, c = (h.split(b"\r\n")[0].decode("latin1").split(" ") + ["", ""])[:2]; de = w.get_extra_info("peername")[0]
                 if c.startswith("/redirector/getServerInstance"): nome = re.search(rb"<name>([^<]*)", x); log.info("redirecionador: %s de %s", nome[1].decode() if nome else "?", de); w.write(s.instancia())
-                else: log.info("web: %s %s de %s", m, c.split("?")[0][:80], de); w.write(s.conta_ea(c))
+                else: log.info("web: %s %s de %s", m, c.split("?")[0][:80], de); w.write(s.conta_ea(c, {k.strip().lower(): v.strip() for k, _, v in (l.partition(":") for l in h.decode("latin1").split("\r\n")[1:-2])}, x))
                 await w.drain()
                 if w.get_extra_info("sslcontext"): break
         except (asyncio.IncompleteReadError, asyncio.TimeoutError, ConnectionError, ssl.SSLError): pass
