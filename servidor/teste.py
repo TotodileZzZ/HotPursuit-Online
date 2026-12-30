@@ -56,7 +56,12 @@ async def main():
     await a.pede(4, 3, {"GID:i": G, "GSTA:i": 131}); await b.espera(4, 100, f=lambda d: d["GSTA"] == 131); await a.pede(28, 1, {"GTYP:s": "teste", "GRID:i": s["GAME"]["GSID"]}); ok("resultado aceito", (await a.espera(28, 114))["EROR"] == 0)
     await a.pede(4, 19, {"GID:i": G}); ok("recomeco", (await b.espera(4, 113))["GID"] == G)
     c = await J().liga("Caio"); await c.pede(4, 16, {"SCNA:msv": attr(playlist="529909", cartier="3"), "SCNM:s": "simpleQuickMatch"}); await c.espera(4, 20)
-    a.w.close(); m = await b.espera(4, 70); ok("dono caiu: outro assume", m["HOST"] == b.pid and (await b.espera(4, 40))["PID"] == a.pid); await b.espera(4, 60)
+    for z in (b, c): z.av = [x for x in z.av if x[:2] not in ((4, 60), (4, 70), (4, 202))]
+    a.w.close(); m = await b.espera(4, 70); ok("dono caiu: outro assume", m["HOST"] == b.pid and (await b.espera(4, 40))["PID"] == a.pid)
+    x, y = await b.espera(4, 202), await c.espera(4, 202); ok("o novo dono vira administrador para todos", x == y and x["ALST"] == b.pid and x["UID"] == a.pid and x["OPER"] == 2)
+    await b.pede(4, 24, {"GID:i": G, "MTYP:i": 0}); await asyncio.sleep(.3); cedo = any(x[:2] == (4, 60) for x in b.av)
+    await b.pede(4, 24, {"GID:i": G, "MTYP:i": 1}); await b.espera(4, 60, 2); await c.espera(4, 60, 2); ok("a troca so termina depois da confirmacao", not cedo)
+    await b.pede(4, 3, {"GID:i": G, "GSTA:i": 131}); await c.espera(4, 100, f=lambda d: d["GSTA"] == 131); ok("o novo dono consegue comecar a corrida", True)
     await b.pede(4, 22, {"GID:i": G, "PID:i": b.pid, "REAS:i": 8}); ok("sair", (await b.espera(4, 40, f=lambda d: d["PID"] == b.pid))["REAS"] == 7)
     await c.pede(4, 22, {"GID:i": G, "PID:i": c.pid, "REAS:i": 8}); await c.espera(4, 202)
     await b.pede(4, 16, {"SCNA:msv": attr(playlist="529914", cartier="1"), "SCNM:s": "simpleQuickMatch"}); await b.espera(4, 12); await c.pede(4, 16, {"SCNA:msv": attr(playlist="529914", cartier="1"), "SCNM:s": "simpleQuickMatch"})

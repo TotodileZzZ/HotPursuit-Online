@@ -39,7 +39,7 @@ class Banco:
 class Sala:
     def __init__(s, srv, dono, attr, cap, nome, ajustes):
         s.id = srv.novo("sala"); s.rel = srv.novo("rel"); s.srv = srv; s.dono = dono; s.attr = attr; s.cap = cap; s.nome = nome; s.ajustes = ajustes
-        s.estado = INICIANDO; s.gente = []; s.criada = agora(); s.uuid = str(uuid.uuid4()); s.ligados = {}
+        s.estado = INICIANDO; s.gente = []; s.criada = agora(); s.uuid = str(uuid.uuid4()); s.ligados = {}; s.troca = None
         s.uuid_dupla = str(uuid.uuid4())  # o jogo cifra com sala + UUID do proprio jogador; igual para todos, os dois lados chegam na mesma chave
     def aberta(s): return s.ajustes & 2 and len(s.gente) < s.cap[0] and s.estado != CORRENDO
     def vaga(s):
@@ -193,7 +193,12 @@ class Cliente:
             a = {k: v for k, v in d.get("ATTR:mss", {}).items() if j.jattr.get(k) != v}
             if a: j.jattr.update(a); g.todos(90, {"ATTR:mss": a, "GID:i": g.id, "PID:i": j.pid})
     def c4_15(s, q, d): s.responde(q)
-    c4_171 = c4_24 = c4_15                               # 24: o novo dono avisa que assumiu
+    c4_171 = c4_15
+    def c4_24(s, q, d):                                  # o novo dono avisa que assumiu: uma vez a rede (0), outra a sala (1)
+        s.responde(q); g = s.sala
+        if g and g.troca and s is g.dono:
+            g.troca.discard(d.get("MTYP:i", 0))
+            if not g.troca: s.srv.fim_troca(g)
     def c4_19(s, q, d):
         g = s.minha(d); s.responde(q)
         if g and g.dono is s: g.estado = ESPERA; g.rel = s.srv.novo("rel"); g.todos(100, {"GID:i": g.id, "GSTA:i": ESPERA}); g.todos(113, {"GID:i": g.id, "GRID:i": g.rel})
@@ -287,15 +292,20 @@ class Servidor:
         if not g: return
         log.info("%s saiu da sala %d", c.nome, g.id)
         if len(g.gente) == 1: c.avisa(4, 202, {"ALST:i": c.pid, "GID:i": g.id, "OPER:i": 1, "UID:i": 0})
+        n = min((j for j in g.gente if j is not c), key=lambda j: (j.estado != DENTRO, j.entrou), default=None) if g.dono is c else None
+        if n: g.todos(202, {"ALST:i": n.pid, "GID:i": g.id, "OPER:i": 2, "UID:i": c.pid})    # 2 = o administrador antigo sai e o novo entra (eboot 6daa00)
         g.todos(40, {"CNTX:i": 0, "GID:i": g.id, "LFPJ:i": 0, "PID:i": c.pid, "REAS:i": motivo}); g.gente.remove(c); c.sala = None; g.ligados = {k: v for k, v in g.ligados.items() if c.grupo not in k}
         for k in [k for k in s.repasses if c.grupo in k]: r = s.repasses.pop(k); log.info("repasse encerrado: %d e %d pacotes", *r.n); r.t.close()
         for j in g.gente: j.avisa(REDE, 3, {"BUID:i": c.pid}, 1); c.avisa(REDE, 3, {"BUID:i": j.pid}, 1)
         c.avisa_dados(c)
         if not g.gente: del s.salas[g.id]; log.info("sala %d fechada", g.id); return
-        if g.dono is c:                                  # troca de dono: formato da tabela do jogo, ainda nao visto no oficial
-            n = min(g.gente, key=lambda j: (j.estado != DENTRO, j.entrou)); g.dono = n; log.info("novo dono da sala %d: %s", g.id, n.nome)
-            g.todos(70, {"CSLT:i": n.vaga, "GID:i": g.id, "HOST:i": n.pid, "PMIG:i": 2, "SLOT:i": n.vaga}); g.todos(60, {"GID:i": g.id})
+        if n:                                            # troca de dono: 70 comeca, o novo dono confirma com 4/24, 60 termina
+            g.dono = n; g.troca = {0, 1}; log.info("novo dono da sala %d: %s", g.id, n.nome)
+            g.todos(70, {"CSLT:i": n.vaga, "GID:i": g.id, "HOST:i": n.pid, "PMIG:i": 2, "SLOT:i": n.vaga}); asyncio.get_running_loop().call_later(4, s.fim_troca, g, n)
         s.confere(g)
+    def fim_troca(s, g, so_se=None):
+        if g.troca is None or not g.gente or (so_se and g.dono is not so_se): return
+        log.info("troca de dono da sala %d terminada%s", g.id, " sem confirmacao" if g.troca else ""); g.troca = None; g.todos(60, {"GID:i": g.id})
     # ---- procura ----
     def serve(s, p, attr, largo):
         return largo or all(attr.get(k) == p["attr"][k] for k in ("playlist", "cartier") if k in p["attr"])
