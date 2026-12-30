@@ -1,0 +1,14 @@
+[Unit]
+Description=Need for Speed Hot Pursuit Remastered (servidor proprio)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/hotpursuit
+ExecStart=/usr/bin/python3 -X utf8 -u %h/hotpursuit/servidor/hp_server.py --ip IP_DO_SERVIDOR
+Restart=always
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target
