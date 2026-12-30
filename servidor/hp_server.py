@@ -7,7 +7,7 @@ Uso: python hp_server.py --ip <IP que os jogos alcancam>
 import argparse, asyncio, base64, copy, hashlib, ipaddress, json, logging, os, re, shutil, sqlite3, ssl, struct, subprocess, time, uuid
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
-import tdf
+import fotos, tdf
 AQUI = Path(__file__).resolve().parent
 MOD = json.loads((AQUI / "modelos.json").read_text("utf8"))
 log = logging.getLogger("hp")
@@ -82,7 +82,8 @@ class Cliente:
         if s.srv.detalhe: log.info("  %s recebeu erro %d em %d/%d", s.nome, cod, q[0], q[1])
         s.manda(q[0], q[1], q[2], 0x60, None, tdf.es({"CNTX:i": 0, "ERRC:i": cod}))
     def avisa(s, co, cm, d, b14=0): s.manda(co, cm, 0, 0x40, d, tdf.es({"CNTX:i": s.sessao, "ERRC:i": 0}), b14)
-    def ids(s): return {"EAID:t": {"NAME:s": s.nome, "NID:i": s.pid, "PCID:i": s.pid}, "EXID:t": {"PSID:i": s.pid if s.plat == PS4 else 0, "SAID:i": 0, "STID:i": 0, "SWID:s": "", "XBID:i": 0}, "PLAT:i": s.plat}
+    # PSID e SWID de todos: e por eles que o PS4 e o Switch pedem a foto (fotos.py)
+    def ids(s): return {"EAID:t": {"NAME:s": s.nome, "NID:i": s.pid, "PCID:i": s.pid}, "EXID:t": {"PSID:i": s.pid, "SAID:i": 0, "STID:i": 0, "SWID:s": "lp1:%016x" % s.pid, "XBID:i": 0}, "PLAT:i": s.plat}
     def rede(s): return copy.deepcopy(s.net)
     def usuario(s):
         d = modelo("n_usuario"); d["DATA:t"] = s.dados_de(s); u = d["USER:t"]
@@ -235,7 +236,7 @@ async def sem_qos(r, w):
 
 class Servidor:
     def __init__(s, ip, dados, espera=50):
-        s.ip = ip; s.espera = espera; dados = Path(dados); dados.mkdir(parents=True, exist_ok=True); s.banco = Banco(dados / "hp.db"); b = int(time.time()) * 1000; s.cont = {k: b for k in ("sala", "rel", "sessao", "grupo", "procura")}; s.gente = set(); s.salas = {}; s.repasses = {}; s.so_repasse = False; s.detalhe = False
+        s.ip = ip; s.espera = espera; dados = Path(dados); dados.mkdir(parents=True, exist_ok=True); s.fotos = dados / "fotos"; s.banco = Banco(dados / "hp.db"); b = int(time.time()) * 1000; s.cont = {k: b for k in ("sala", "rel", "sessao", "grupo", "procura")}; s.gente = set(); s.salas = {}; s.repasses = {}; s.so_repasse = False; s.detalhe = False
     def novo(s, k): s.cont[k] += 1; return s.cont[k]
     def quem(s, a, c):
         """o nosso plugin troca o codigo de login por HP1 + chave (8) + nome; nunca guardamos o codigo da EA"""
@@ -359,6 +360,11 @@ class Servidor:
         elif u.path == "/connect/tokeninfo": j = {"client_id": q.get("client_id", "ALASKA_NFS_HP_PS4_CLIENT"), "scope": "gs_ccs_client offline bytevault gos_group_enduser dp.client.default signin social_recommendation_user dp.progression.client.default dp.friends.platforms.psn", "expires_in": 86398, "pid_id": str(pid), "pid_type": "NX" if nx else "PS3", **({"nxOnlineMember": True} if nx else {}), "user_id": str(pid), "persona_id": pid, "authenticators": None, "is_underage": False}
         else: return b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
         c = json.dumps(j, indent=2); return ("HTTP/1.1 200 OK\r\nContent-Type: application/json;charset=UTF-8\r\nContent-Length: %d\r\n\r\n%s" % (len(c), c)).encode()
+    def foto(s, caminho):
+        m = re.fullmatch(r"/foto/([sml])/(\d{1,18})(?:\.png)?", caminho.split("?")[0]); x = s.banco.c.execute("select plat,nome from contas where id=?", (int(m[2]) - 1000000,)).fetchone() if m else None
+        if not x: return b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
+        b, sua = fotos.foto(s.fotos, PLAT.get(x[0], ("",))[0], x[1], m[1]); log.info("foto %s de %s (%s)", m[1], x[1], "propria" if sua else "letra")
+        return b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: %d\r\n\r\n" % len(b) + b
     async def redireciona(s, r, w):
         """porta segura (PC) e porta simples (consoles, que chegam com o endereco ja trocado pelo plugin)"""
         try:
@@ -366,6 +372,7 @@ class Servidor:
                 h = await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), 20); n = re.search(rb"(?i)content-length:\s*(\d+)", h); x = await r.readexactly(min(int(n[1]), 65536)) if n else b""
                 m, c = (h.split(b"\r\n")[0].decode("latin1").split(" ") + ["", ""])[:2]; de = w.get_extra_info("peername")[0]
                 if c.startswith("/redirector/getServerInstance"): nome = re.search(rb"<name>([^<]*)", x); log.info("redirecionador: %s de %s", nome[1].decode() if nome else "?", de); w.write(s.instancia())
+                elif c.startswith("/foto/"): w.write(s.foto(c))
                 else: log.info("web: %s %s de %s", m, c.split("?")[0][:80], de); w.write(s.conta_ea(c, {k.strip().lower(): v.strip() for k, _, v in (l.partition(":") for l in h.decode("latin1").split("\r\n")[1:-2])}, x))
                 await w.drain()
                 if w.get_extra_info("sslcontext"): break

@@ -6,9 +6,12 @@
     1. o endereco do redirecionador da EA passa a ser o do nosso servidor
     2. nessa conexao, e so nela, o jogo aceita o nosso certificado
     3. o codigo de login da conta EA e trocado por HP1 + chave + nome antes de sair do PC
+    4. a foto de perfil dos outros vem do nosso servidor, nao da Origin
 */
 #define F_ATUALIZA 0x610070u
-#define CHAMADAS_ONLINE { 0x5fd575, F_ATUALIZA }, { 0x60f4a8, F_ATUALIZA }, { 0x64acc4, F_ATUALIZA }, { 0x64db68, F_ATUALIZA }, { 0x66ed3b, F_ATUALIZA },
+#define F_FOTO    0x2c0730u
+#define F_PEDE    0x289390u
+#define CHAMADAS_ONLINE { 0x2c0453, F_PEDE }, { 0x138e3a, F_FOTO }, { 0x5fd575, F_ATUALIZA }, { 0x60f4a8, F_ATUALIZA }, { 0x64acc4, F_ATUALIZA }, { 0x64db68, F_ATUALIZA }, { 0x66ed3b, F_ATUALIZA },
 static char g_serv[64], g_nome[24]; static int g_gravar; static unsigned g_chave; static volatile LONG g_trocou;
 #define QUER_GRAVAR g_gravar
 static int nosso(const char *h)
@@ -46,6 +49,61 @@ static int troca_login(void *s, char *b, int n)
         o = fim;
     }
     return 1;
+}
+/* Foto de um jogador: (estado, numero dele, onde guardar, espaco, tamanho 0 a 2). Uma linha separada baixa e avisa pelo estado:
+   +0 numero, +8 onde, +10 acabou, +11 deu erro, +14 espaco e depois o tamanho lido. Cada estado tem uma busca de cada vez. */
+typedef struct { unsigned char *e; uint64_t id; char *b; uint32_t cap, tam; LONG vez; volatile LONG *atual; } Foto;
+static struct { unsigned char *e; volatile LONG vez; } g_est[8]; static SRWLOCK g_test = SRWLOCK_INIT;   /* o menu e a sala usam estados diferentes */
+static volatile LONG *vez_de(unsigned char *e)
+{
+    int i; AcquireSRWLockExclusive(&g_test); for (i = 0; i < 7 && g_est[i].e && g_est[i].e != e; i++) { }
+    g_est[i].e = e; ReleaseSRWLockExclusive(&g_test); return &g_est[i].vez;
+}
+static int baixa(const Foto *f)
+{
+    int n = -1, t = 0, r; DWORD ms = 5000; char *p, c[256]; struct sockaddr_in a; memset(&a, 0, sizeof(a)); a.sin_family = AF_INET; a.sin_port = htons(42231); inet_pton(AF_INET, g_serv, &a.sin_addr);
+    char *q = malloc(f->cap + 2048u); SOCKET s = q ? socket(AF_INET, SOCK_STREAM, IPPROTO_TCP) : INVALID_SOCKET; if (s == INVALID_SOCKET) { free(q); return -1; }
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&ms, sizeof(ms)); setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char *)&ms, sizeof(ms));
+    int k = snprintf(c, sizeof(c), "GET /foto/%c/%llu HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", f->tam == 2 ? 'l' : f->tam == 1 ? 'm' : 's', (unsigned long long)f->id, g_serv);
+    if (!connect(s, (struct sockaddr *)&a, sizeof(a)) && send(s, c, k, 0) == k)
+        while (t < (int)f->cap + 2000 && (r = recv(s, q + t, (int)f->cap + 2000 - t, 0)) > 0) {
+            t += r; q[t] = 0;
+            if (!(p = strstr(q, "\r\n\r\n"))) continue;
+            char *l = strstr(q, "Content-Length: "); int h = (int)(p + 4 - q), d = l && l < p ? atoi(l + 16) : 0;
+            if (strncmp(q, "HTTP/1.1 200", 12) || d <= 0 || d > (int)f->cap) break;
+            if (t - h >= d) { if (f->vez == *f->atual) { memcpy(f->b, q + h, d); n = d; } break; }
+        }
+    closesocket(s); free(q); return n;
+}
+static DWORD WINAPI busca(void *x)
+{
+    Foto *f = x; int n = baixa(f); static LONG v; if (InterlockedIncrement(&v) <= 30) lg("foto de %llu: %d bytes", (unsigned long long)f->id, n);
+    if (f->vez == *f->atual) { if (n > 0) *(volatile uint32_t *)(f->e + 0x14) = (uint32_t)n; MemoryBarrier(); *(volatile uint16_t *)(f->e + 0x10) = n > 0 ? 1 : 0x101; }
+    free(f); return 0;
+}
+static void n_foto(unsigned char *e, uint64_t id, void *b, uint32_t cap, uint32_t tam)
+{
+    if (!g_serv[0]) { ((void (*)(void *, uint64_t, void *, uint32_t, uint32_t))(g_base + F_FOTO))(e, id, b, cap, tam); return; }
+    *(volatile uint16_t *)(e + 0x10) = 0; *(uint64_t *)e = id; *(void **)(e + 8) = b; *(uint32_t *)(e + 0x14) = cap;
+    Foto *f = malloc(sizeof(*f)); HANDLE h = NULL;
+    if (f && b) { volatile LONG *v = vez_de(e); *f = (Foto){ e, id, b, cap, tam, InterlockedIncrement(v), v }; h = CreateThread(NULL, 0, busca, f, 0, NULL); }
+    if (h) CloseHandle(h); else { free(f); *(volatile uint16_t *)(e + 0x10) = 0x101; }
+}
+/* Foto de quem esta na sala: (gerente, tipo, numero). +380 etapa (1 = livre, 2 = buscando, 4 = pronta), +388 numero, +390 tipo, +a10 onde guardar, +a38 estado. */
+static unsigned char n_pede(unsigned char *g, int tipo, uint64_t id)
+{
+    if (!g_serv[0]) return ((unsigned char (*)(void *, int, uint64_t))(g_base + F_PEDE))(g, tipo, id);
+    volatile int *etapa = (volatile int *)(g + 0x380); if (*etapa != 1) return 0;
+    if (!id) { *etapa = 4; return 1; }
+    n_foto(g + 0xa38, id, *(void **)(g + 0xa10), 0x100000, 1); *(uint64_t *)(g + 0x388) = id; *(int *)(g + 0x390) = tipo; *etapa = 2; return 1;
+}
+/* O jogo pula a foto de quem joga em outra plataforma (cmp eax,edi / jne). Sem o desvio, todos passam. */
+static int libera_fotos(void)
+{
+    static const unsigned char antes[8] = { 0x3b, 0xc7, 0x0f, 0x85, 0x8e, 0x00, 0x00, 0x00 }, depois[6] = { 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00 };
+    unsigned char *p = g_base + 0x2bff3b; DWORD v;
+    if (!g_serv[0] || memcmp(p, antes, 8) || !VirtualProtect(p, 8, PAGE_EXECUTE_READWRITE, &v)) return 0;
+    memcpy(p + 2, depois, 6); VirtualProtect(p, 8, v, &v); FlushInstructionCache(GetCurrentProcess(), p, 8); return 1;
 }
 #define ANTES_DE_ENVIAR(s, b, n) if (!troca_login(s, (char *)(b), n)) return -1
 static int LIGA_ONLINE(void)

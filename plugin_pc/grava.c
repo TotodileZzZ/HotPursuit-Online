@@ -126,6 +126,7 @@ static BOOL WSAAPI n_gor(SOCKET s, LPWSAOVERLAPPED ov, LPDWORD n, BOOL espera, L
 }
 
 
+static unsigned char *g_base;
 #ifdef ONLINE
 #include "online.h"
 #else
@@ -138,7 +139,6 @@ static BOOL WSAAPI n_gor(SOCKET s, LPWSAOVERLAPPED ov, LPDWORD n, BOOL espera, L
 #define F_CONECTA 0x60e880u
 #define F_ENVIA   0x60f5b0u
 #define F_RECEBE  0x60f450u
-static unsigned char *g_base;
 static int n_conecta(void *s, int seg, const char *h, uint32_t ip, int porta)
 {
     uint32_t e[3] = { (uint32_t)seg, ip, (uint32_t)porta }; grava(R_CONECTA, (uint64_t)s, h ? h : "", h ? (uint32_t)strnlen(h, 512) : 0, 512, e, sizeof(e));
@@ -166,12 +166,12 @@ static int trocar_chamadas(void)
     if (!t) { lg("sem memoria perto do jogo"); return 0; }
     poe_salto(t, (void *)n_conecta); poe_salto(t + 16, (void *)n_envia); poe_salto(t + 32, (void *)n_recebe);
 #ifdef ONLINE
-    poe_salto(t + 48, (void *)n_atualiza);
+    poe_salto(t + 48, (void *)n_atualiza); poe_salto(t + 64, (void *)n_foto); poe_salto(t + 80, (void *)n_pede);
 #endif
     if (!VirtualProtect(t, 4096, PAGE_EXECUTE_READ, &v)) return 0;
     int ok = 0;
     for (unsigned i = 0; i < NCH; i++) {
-        unsigned char *p = g_base + CH[i].onde, *d = t + (CH[i].alvo == F_CONECTA ? 0 : CH[i].alvo == F_ENVIA ? 16 : CH[i].alvo == F_RECEBE ? 32 : 48);
+        unsigned char *p = g_base + CH[i].onde, *d = t + (CH[i].alvo == F_CONECTA ? 0 : CH[i].alvo == F_ENVIA ? 16 : CH[i].alvo == F_RECEBE ? 32 : CH[i].alvo == 0x2c0730u ? 64 : CH[i].alvo == 0x289390u ? 80 : 48);
         if (!VirtualProtect(p, 5, PAGE_EXECUTE_READWRITE, &v)) { lg("%x: o Windows nao deixou (%lu)", CH[i].onde, GetLastError()); continue; }
         InterlockedExchange((volatile LONG *)(p + 1), (LONG)(d - (p + 5))); VirtualProtect(p, 5, v, &v); FlushInstructionCache(GetCurrentProcess(), p, 5); ok++;
     }
@@ -193,6 +193,9 @@ static int ligar(void)                                       /* 1 = ligado */
     int u = !QUER_GRAVAR ? 0 : desviar("sendto", (void *)n_sendto, (void **)&r_sendto) + desviar("recvfrom", (void *)n_recvfrom, (void **)&r_recvfrom)
           + desviar("WSARecvFrom", (void *)n_wsarf, (void **)&r_wsarf) + desviar("WSAGetOverlappedResult", (void *)n_gor, (void **)&r_gor);
     lg("%s: chamadas %d/%d, udp %d/4", n == (int)NCH ? "LIGADO" : "INCOMPLETO", n, (int)NCH, u);
+#ifdef ONLINE
+    if (n == (int)NCH) lg("fotos de outras plataformas: %s", libera_fotos() ? "liberadas" : "NAO liberadas");
+#endif
     return n == (int)NCH;
 }
 #ifndef TESTE

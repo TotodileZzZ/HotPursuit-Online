@@ -1,6 +1,7 @@
 /* Need for Speed Hot Pursuit Remastered 1.03 (CUSA23264, EA/DirtySDK 15).
    - login e redirecionador: sceHttp (base/http.c), porta 42231 do nosso servidor
-   - jogo (Blaze): ProtoSSL, funcao desviada aqui; o endereco vira o nosso e o certificado e aceito */
+   - jogo (Blaze): ProtoSSL, funcao desviada aqui; o endereco vira o nosso e o certificado e aceito
+   - foto de perfil: a funcao que a pediria a PSN devolve o endereco dela no nosso servidor */
 #include <string.h>
 #include <stdio.h>
 #include <GoldHEN/Common.h>
@@ -29,6 +30,16 @@ static int n_conecta(uint8_t *e, int seguro, const char *nome, uint32_t ip, int 
     e[QUALQUER_CERT] = 1;       /* o aperto de mao so acontece depois, no Update */
     return r;
 }
+/* Pedido da foto de um jogador: (estado, numero dele, tamanho 0 a 2). A original pergunta a PSN; aqui o estado ja sai
+   pronto, com o endereco. +0 etapa (0 = parado), +4 acabou, +5 deu erro, +144 endereco (128 letras). O jogo baixa sozinho. */
+#define FOTO 0x1f3170u
+static void n_foto(uint8_t *e, uint64_t id, uint32_t tam)
+{
+    *(uint64_t *)(e + 8) = 0; *(uint32_t *)(e + 0x10) = 0; *(uint64_t *)(e + 0x18) = id; *(uint32_t *)(e + 0x20) = tam; *(uint32_t *)(e + 0x418) = 0;
+    snprintf((char *)e + 0x144, 128, "http://%s:%d/foto/%c/%llu", g_servidor, 42231, tam == 2 ? 'l' : tam == 1 ? 'm' : 's', (unsigned long long)id);
+    e[5] = 0; *(uint32_t *)e = 0; __sync_synchronize(); e[4] = 1;
+    VEZES(30, "foto: %s", (char *)e + 0x144);
+}
 static void quem(char *s, size_t cap)
 {
     char nome[20]; uint64_t conta = 0; int32_t u = -1; memset(nome, 0, sizeof(nome));
@@ -49,6 +60,13 @@ static void extra(uint64_t b)
     }
     lg("conexao do jogo -> servidor: %s", ok ? "OK" : "FALHOU (server.txt precisa ser um IP)");
     if (!ok) notificar("NAO redirecionado (ver plugin.log)");
+    static const uint8_t ini_foto[20] = { 0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xa8, 0x02, 0x00, 0x00 };
+    if (ok) lg("fotos de perfil -> servidor: %s", desviar_funcao(b + FOTO, ini_foto, sizeof(ini_foto), (void *)n_foto) ? "OK" : "FALHOU (o jogo segue sem elas)");
+    /* o jogo pula a foto de quem esta em outra plataforma (cmp / jne): sem o desvio, todos passam */
+    static const uint8_t pula[6] = { 0x0f, 0x85, 0xbf, 0xfe, 0xff, 0xff }, passa[6] = { 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00 };
+    uint8_t *p = (uint8_t *)(b + 0x1f1f03u); bool livre = ok && memcmp(p, pula, 6) == 0 && gravavel(p, 6);
+    if (livre) memcpy(p, passa, 6);
+    if (ok) lg("fotos de outras plataformas: %s", livre ? "liberadas" : "NAO liberadas");
 }
 const Jogo JOGO = {
     .nome = "Hot Pursuit", .pasta = "/data/GoldHEN/NFSHP", .versao = "1.03",

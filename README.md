@@ -11,14 +11,17 @@ com **crossplay entre PC, PS4, PS5 e Nintendo Switch**. No PS5 roda a versão de
 |---|---|---|---|---|
 | Entra no online | ✅ | ✅ | ✅ | ✅ |
 | Cria sala e o outro entra | ✅ | ✅ | ✅ | ✅ |
-| Entra na sala do outro | ✅ | ✅ | ✅ | não testado |
+| Entra na sala do outro | ✅ | ✅ | ✅ | ✅ na do PC |
 | Corrida inteira | ✅ | ✅ | ✅ | ✅ com o PS4 |
-| Dono sai da sala e outro assume | ✅ | ✅ | ✅ | não testado |
+| Dono sai da sala e outro assume | ✅ | ✅ | ✅ | ✅ recebeu do PC |
+| Vê a foto dos outros na sala | ✅ | ✅ | ✅ | ✅ |
 
-PC, PS4 e PS5 já correram os três juntos. O Switch só foi testado com o PS4.
+PC, PS4 e PS5 já correram os três juntos. O Switch correu até o fim com o PS4; com o PC a corrida começou, e com o PS5 ele só foi
+testado na sala.
 
-**Falta testar:** o Switch com PC e PS5, mais de 3 jogadores e pela internet com VPN (ZeroTier).
-**Ainda não tem:** ícone de perfil dos outros jogadores, lista de amigos, comparação de tempos do Autolog e fotos. O nível de policial e de corredor vem do save de cada um.
+**Falta testar:** corrida inteira do Switch com PC e PS5, fotos durante a corrida, mais de 3 jogadores e pela internet com VPN
+(ZeroTier).
+**Ainda não tem:** lista de amigos, comparação de tempos do Autolog e as fotos tiradas no jogo. O nível de policial e de corredor vem do save de cada um.
 
 **Versões:** PC Steam (build 10351285) e CUSA23264 com a atualização **1.03** e Switch **1.0.3**. Em outra versão os plugins e o patch não mudam nada.
 
@@ -44,6 +47,15 @@ Para ligar sozinho no Linux, use `servidor/servico/hotpursuit.service` como serv
 O servidor só junta os jogadores: a corrida vai **direto** de um para o outro, por UDP **3659**. O repasse existe no servidor e passa
 no teste local, mas nos testes com os jogos de verdade ele não foi usado.
 
+### Fotos de perfil
+Quem não tem foto aparece com um quadrado colorido e a primeira letra do nome. Para pôr a foto de alguém (precisa do Pillow):
+```
+python -X utf8 tools/poe_foto.py imagem.png NOME_DO_JOGADOR
+```
+As fotos ficam em `servidor/dados/fotos` e valem na hora, sem reiniciar. Se dois aparelhos usam o mesmo nome, ponha a plataforma
+antes: `pc-NOME`, `ps4-NOME` (vale para o PS5 também) ou `nx-NOME`. O jogo procura a foto pelo nome, então duas pessoas com o **mesmo
+nome na mesma sala** podem aparecer com a foto trocada.
+
 ## 2. PS4 e PS5
 1. Ponha o `NFSHP-Online.prx` (do zip do PS4/PS5) em `/data/GoldHEN/plugins/`.
 2. Crie a pasta `/data/GoldHEN/NFSHP/` com o `server.txt` (de `config/consoles`), só com o IP do servidor.
@@ -68,7 +80,7 @@ conta no servidor: guarde e não passe para ninguém.
 
 ## 4. Nintendo Switch
 Precisa do Atmosphère e do jogo na versão **1.0.3** (build id `799D1061182C1302…`).
-1. Copie a pasta `atmosphere` do zip do Switch para a raiz do cartão SD. Ela só tem um arquivo de 49 bytes:
+1. Copie a pasta `atmosphere` do zip do Switch para a raiz do cartão SD. Ela só tem um arquivo de 186 bytes:
    `atmosphere/exefs_patches/hotpursuit_online/799D1061182C1302E08E706B84CE76E55B4EC396.ips`.
 2. No arquivo `hosts` do Atmosphère (`/atmosphere/hosts/`), mande os endereços da EA para o seu servidor. **Quem já usa uma rede
    OpenPak na mesma máquina normalmente já tem isso.**
@@ -91,6 +103,8 @@ há risco de banimento. A opção de crossplay não precisou ser mexida.
   sala recebem o mesmo código de jogador; sem isso, cada lado monta uma chave diferente e ninguém se vê.
 - **Dono que sai:** o servidor passa o cargo de anfitrião e o de administrador, e só encerra a troca depois que o novo dono confirma.
 
+- **Fotos:** o original só mostra a foto de quem está na mesma plataforma. Os plugins e o patch do Switch tiram essa trava e fazem o jogo
+  pedir as fotos ao nosso servidor (`servidor/fotos.py`, na porta 42231).
 - **Switch:** o jogo só libera salas se a resposta do login disser que a conta tem a assinatura online (`nxOnlineMember`). O servidor
   responde que sim, e isso só vale nele.
 
@@ -108,6 +122,8 @@ há risco de banimento. A opção de crossplay não precisou ser mexida.
 | Um não vê o outro na sala | firewall bloqueando UDP 3659 |
 | O aviso do plugin não aparece no console | plugin desligado, ou jogo sem a atualização 1.03 |
 | O Switch não entra no online | `hosts` sem a linha da EA, patch na pasta errada ou jogo fora da 1.0.3 |
+| O plugin parou de abrir no PS4 | outro programa reescreveu o `plugins.ini` (o XeMo faz isso): ponha a seção `[CUSA23264]` de volta |
+| Aparece só a letra no lugar da foto | essa pessoa não tem foto no servidor: veja "Fotos de perfil" |
 | PC entra no servidor da EA | `servidor=` vazio, ou veja `scripts/HP-Online.log` |
 
 Com `gravar=1`, o PC guarda a conversa do jogo em `scripts/gravacoes`. **Não publique essas gravações:** elas têm dados da sua conta.

@@ -78,6 +78,9 @@ async def main():
     d = await J().liga("Duda"); await d.pede(4, 16, {"SCNA:msv": attr(playlist="1"), "SCNM:s": "simpleQuickMatch"}); i = await d.pede(4, 17, {}); ok("cancelar a procura", (await d.espera(4, 10))["RSLT"] == 4)
     c1, i = await login_switch("aaaa1111", "Toto Switch"); c2, _ = await login_switch("bbbb2222", "Toto Switch"); c3, _ = await login_switch("aaaa1111", "Toto Switch")
     ok("Switch: login pelo token da conta", c1.endswith("TotoSwitch") and c1 == c3 != c2 and i["pid_type"] == "NX" and i["nxOnlineMember"] is True)
+    for k in "sml":
+        r, w = await asyncio.open_connection(IP, PR + 1); w.write(b"GET /foto/%s/1000001 HTTP/1.1\r\nHost: x\r\n\r\n" % k.encode()); h = await r.readuntil(b"\r\n\r\n"); b = await r.readexactly(int(re.search(rb"Content-Length: (\d+)", h)[1])); w.close()
+        ok("foto de perfil tamanho " + k, b[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", b[16:24])[0] == {"s": 64, "m": 128, "l": 256}[k])
     x = await J().liga("N1", 21, c1); y = await J().liga("N2", 21, c2); ok("dois Switch com contas separadas", x.pid != y.pid and x.pre["PLAT"] == "nx")
     g = await x.pede(4, 10, {"TMPA:msv": attr(PLAYER_CAPACITY=8, OPEN_TO_MATCHMAKE=1, cartier="7", playlist="777", visibility=4), "TMPN:s": "crossplay"}); z = await J().liga("Peu", 20)
     for k in (y, z): await k.pede(4, 16, {"SCNA:msv": attr(playlist="777", cartier="7"), "SCNM:s": "simpleQuickMatch"}); s = await k.espera(4, 20)
