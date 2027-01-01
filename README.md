@@ -25,7 +25,7 @@ testado na sala.
 
 **Versões:** PC Steam (build 10351285) e CUSA23264 com a atualização **1.03** e Switch **1.0.3**. Em outra versão os plugins e o patch não mudam nada.
 
-Os plugins prontos estão na [release](https://github.com/TotodileZzZ/HotPursuit-Online/releases), em três zips: PC, PS4/PS5 e Switch.
+Os plugins prontos estão na [release](https://github.com/TotodileZzZ/HotPursuit-Online/releases), com um zip para cada aparelho: PC, PS4, PS5 e Switch.
 
 ## 1. Servidor (Windows ou Linux)
 Python 3.10 ou mais novo, sem instalar pacotes, e o `openssl` (no Windows, o que vem com o Git serve).
@@ -57,7 +57,7 @@ antes: `pc-NOME`, `ps4-NOME` (vale para o PS5 também) ou `nx-NOME`. O jogo proc
 nome na mesma sala** podem aparecer com a foto trocada.
 
 ## 2. PS4 e PS5
-1. Ponha o `NFSHP-Online.prx` (do zip do PS4/PS5) em `/data/GoldHEN/plugins/`.
+1. Ponha o `NFSHP-Online.prx` (do zip do seu console) em `/data/GoldHEN/plugins/`.
 2. Crie a pasta `/data/GoldHEN/NFSHP/` com o `server.txt` (de `config/consoles`), só com o IP do servidor.
 3. Ligue o plugin para o jogo `CUSA23264`:
    - **PS4:** em `/data/GoldHEN/plugins.ini`, seção `[CUSA23264]`, a linha `/data/GoldHEN/plugins/NFSHP-Online.prx`.
